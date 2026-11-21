@@ -54,7 +54,7 @@ técnicas são geradas automaticamente.
 
 Na fundação, nenhum site ou aplicação é criado. Com o token da Cloudflare, o
 wizard cria somente `portainer.<domínio>` e `monitor.<domínio>` para os painéis
-privados após conectar a VPS à Tailnet. Ao criar um site ou WordPress depois,
+privados após conectar a VPS à Tailnet. Ao criar um site depois,
 ele sugere automaticamente `nome-do-projeto.<domínio>` — e você pode trocar
 por outro domínio completo se precisar.
 
@@ -93,26 +93,17 @@ bash <(curl -fsSL https://get.motobot.com.br) --site
 
 Arquivos ficam em `/opt/projetos/<slug>/public`.
 
-### WordPress limpo
-
-Cria uma stack independente com WordPress, MariaDB própria, Redis próprio,
-volumes persistentes, Docker Secrets, domínio, HTTPS, backup do banco e dos
-arquivos e smoke tests autenticados.
-
-```bash
-bash <(curl -fsSL https://get.motobot.com.br) --wordpress
-```
-
-Depois do deploy, o primeiro acesso ao domínio conclui o cadastro do título e
-do administrador do WordPress.
-
 ## Gerenciamento
 
 Executar o comando sem argumentos abre o menu:
 
 ```text
-[1] Novo site simples       [2] Novo WordPress
-[3] Meus projetos           [4] Saúde da VPS
+[1] Novo site simples       [2] Meus projetos
+[3] Saúde da VPS
+[4] Reconciliar acessos
+[5] Adicionar o chat Claude
+[6] Adicionar o bot de WhatsApp
+[7] Ativar alertas no Telegram
 [0] Sair
 ```
 
@@ -132,7 +123,6 @@ criar serviços, redes ou secrets:
 
 ```bash
 bash <(curl -fsSL https://get.motobot.com.br) --dry-run --site
-bash <(curl -fsSL https://get.motobot.com.br) --dry-run --wordpress
 ```
 
 ## Blindagem externa

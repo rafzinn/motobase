@@ -136,7 +136,7 @@ reconciliar(){
   cf_dns_record "${BASE_DOMAIN}" "$IP" "público · home"
   cf_dns_record "www.${BASE_DOMAIN}" "$IP" "público · www"
   docker service inspect wabot_wabot >/dev/null 2>&1 && cf_dns_record "bot.${BASE_DOMAIN}" "$IP" "público · webhook do bot"
-  # projetos criados pelo gerenciador (site/WordPress) também seguem o IP novo
+  # projetos criados pelo gerenciador (sites) também seguem o IP novo
   if [[ -s /etc/motobase/projects.tsv ]]; then
     while IFS=$'\t' read -r _ps _pt _pd _pr; do
       [[ -n "$_pd" ]] && { cf_dns_record "$_pd" "$IP" "público · projeto ${_ps}"; cf_dns_record "www.${_pd}" "$IP" "público · www do projeto ${_ps}"; }
@@ -674,7 +674,7 @@ questionario(){
   APP_DOMAIN=""
   if [[ -n "$BASE_ONLY" ]]; then
     info "nenhuma aplicação será criada agora"
-    sub "quando criar um site ou WordPress, o endereço sugerido será nome-do-projeto.${BASE_DOMAIN}"
+    sub "quando criar um site, o endereço sugerido será nome-do-projeto.${BASE_DOMAIN}"
     if [[ -n "$CFTOK" ]]; then
       sub "a Cloudflare criará depois apenas portainer.${BASE_DOMAIN} e monitor.${BASE_DOMAIN}"
     else
@@ -1906,7 +1906,7 @@ antes de criar qualquer coisa.
 - Saúde: Beszel em \`${BESZEL_URL:-http://<ip-tailnet>:8090}\` (CPU, RAM, disco, rede e containers; só-tailnet).
 - Secrets no Swarm (fonte única, NUNCA copiar valor em texto plano): ${SLUG}_pg_password,
   ${SLUG}_redis_password, ${SLUG}_jwt_secret${TGTOK:+, ${SLUG}_tg_token}${OAKEY:+, ${SLUG}_openai_key}. Ler em runtime via /run/secrets/.
-- Aplicações: nenhuma publicada ainda. Crie um site ou WordPress pelo comando principal da
+- Aplicações: nenhuma publicada ainda. Crie um site pelo comando principal da
   Motobase; cada projeto recebe sua própria stack, domínio e backup sem reinstalar esta base.
 - Gestão SÓ-TAILNET: Portainer :9000${QUER_MOLT:+, moltbot :18789} (lockdown na chain DOCKER-USER + unit
   gestao-lockdown; porta publicada pelo Docker ignora ufw). Rota /admin da app: middleware
@@ -2246,7 +2246,7 @@ resumo(){
   if [[ -n "$APP_DOMAIN" ]]; then
     say "     ${DIM}projeto ······${C0} ${BOLD}https://${APP_DOMAIN}${C0} ${DIM}(no ar quando a sua app subir)${C0}"
   else
-    say "     ${DIM}aplicação ····${C0} ${DIM}nenhuma criada — use o mesmo curl para criar um site ou WordPress${C0}"
+    say "     ${DIM}aplicação ····${C0} ${DIM}nenhuma criada — use o mesmo curl para criar um site${C0}"
   fi
   say "     ${DIM}banco ········${C0} ${SLUG}_postgres ${DIM}(db ${SLUG}, pgvector${SEED:+, schema '${SEED}'})${C0} · fila ${SLUG}_redis"
   say ""

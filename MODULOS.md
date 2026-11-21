@@ -9,7 +9,7 @@ Uma linha no terminal e sua VPS vira infraestrutura de produção:
 Docker Swarm, Traefik com HTTPS automático, Portainer só pela Tailnet,
 Beszel para saúde e consumo, PostgreSQL com pgvector, Redis e backup. A
 fundação nasce uma vez; depois o
-mesmo comando cria sites simples ou WordPress em stacks independentes.
+mesmo comando cria sites simples em stacks independentes.
 
 ```bash
 bash <(curl -fsSL https://get.motobot.com.br)

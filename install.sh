@@ -33,7 +33,6 @@ while [[ $# -gt 0 ]]; do
     --repair-bot) ACTION="repair-bot" ;;
     --repair-watchdog) ACTION="repair-watchdog" ;;
     --site) ACTION="site" ;;
-    --wordpress) ACTION="wordpress" ;;
     --help|-h) ACTION="help" ;;
     *) printf 'Argumento desconhecido: %s\n' "$1" >&2; exit 2 ;;
   esac
@@ -154,7 +153,6 @@ Uso:
   bash <(curl -fsSL https://get.motobot.com.br) --status
   bash <(curl -fsSL https://get.motobot.com.br) --repair-beszel
   bash <(curl -fsSL https://get.motobot.com.br) --site
-  bash <(curl -fsSL https://get.motobot.com.br) --wordpress
 
 O primeiro uso instala a fundação. Os demais abrem o gerenciador.
 EOF
@@ -386,27 +384,6 @@ EOF
   install_project_cron "$slug" "/opt/projetos/${slug}/backup.sh"
 }
 
-setup_wordpress_backup(){
-  local slug="$1" stack="$2" secret="$3" dir="$4" backup_dir
-  backup_dir="${BACKUPS_DIR}/${slug}"
-  mkdir -p "$backup_dir"
-  cat > "${dir}/backup.sh" <<EOF
-#!/usr/bin/env bash
-set -euo pipefail
-DEST=/var/backups/${slug}
-mkdir -p "\$DEST"
-CID=\$(docker ps -q -f name=${stack}_db | head -1)
-[[ -n "\$CID" ]] || { echo 'MariaDB fora do ar'; exit 1; }
-docker exec "\$CID" sh -c 'mariadb-dump -uroot -p"\$(cat /run/secrets/${secret})" --all-databases --single-transaction' \
-  | gzip > "\$DEST/database-\$(date +%F).sql.gz"
-docker run --rm -v ${stack}_wordpress_data:/data:ro -v "\$DEST":/backup alpine:3.20 \
-  tar -czf "/backup/files-\$(date +%F).tar.gz" -C /data .
-find "\$DEST" -type f -mtime +14 -delete
-EOF
-  chmod 700 "${dir}/backup.sh"
-  install_project_cron "$slug" "/opt/projetos/${slug}/backup.sh"
-}
-
 create_static_site(){
   ensure_root; load_state; project_questions "site"; project_guard site
   local stack="site-${PROJECT_SLUG}" dir="${PROJECTS_DIR}/${PROJECT_SLUG}" rule token html_name
@@ -479,115 +456,6 @@ ensure_secret(){
   fi
 }
 
-create_wordpress(){
-  ensure_root; load_state; project_questions "WordPress"; project_guard wordpress
-  local stack="wp-${PROJECT_SLUG}" dir="${PROJECTS_DIR}/${PROJECT_SLUG}"
-  local db_secret="${PROJECT_SLUG}_wp_db_password" redis_secret="${PROJECT_SLUG}_wp_redis_password"
-  local db_pass redis_pass rule token
-  db_pass=$(pw); redis_pass=$(pw)
-  rule="Host(\`${PROJECT_DOMAIN}\`)"
-  [[ "$USE_WWW" =~ ^[sS]$ ]] && rule="Host(\`${PROJECT_DOMAIN}\`) || Host(\`www.${PROJECT_DOMAIN}\`)"
-
-  say ""
-  say "  ${BOLD}WORDPRESS LIMPO${C0}"
-  info "Stack: ${stack}"
-  info "WordPress + MariaDB própria + Redis próprio"
-  info "Endereço: https://${PROJECT_DOMAIN}"
-  confirm "Criar este WordPress?" "s" || return 0
-
-  ensure_edge_network
-  ensure_secret "$db_secret" "$db_pass"
-  ensure_secret "$redis_secret" "$redis_pass"
-  mkdir -p "$dir"
-  cat > "${dir}/stack.yml" <<EOF
-version: "3.8"
-services:
-  wordpress:
-    image: wordpress:latest
-    environment:
-      WORDPRESS_DB_HOST: db:3306
-      WORDPRESS_DB_NAME: wordpress
-      WORDPRESS_DB_USER: wordpress
-      WORDPRESS_DB_PASSWORD_FILE: /run/secrets/${db_secret}
-      WORDPRESS_CONFIG_EXTRA: |
-        define('WP_REDIS_HOST', 'redis');
-        define('WP_REDIS_PASSWORD', trim(file_get_contents('/run/secrets/${redis_secret}')));
-    secrets: [${db_secret}, ${redis_secret}]
-    volumes: [wordpress_data:/var/www/html]
-    networks: [internal, web]
-    deploy:
-      replicas: 1
-      placement: { constraints: [node.role == manager] }
-      labels:
-        - traefik.enable=true
-        - traefik.docker.network=web
-        - traefik.http.routers.${PROJECT_SLUG}.rule=${rule}
-        - traefik.http.routers.${PROJECT_SLUG}.entrypoints=websecure
-        - traefik.http.routers.${PROJECT_SLUG}.tls.certresolver=${CERT_RESOLVER}
-        - traefik.http.services.${PROJECT_SLUG}.loadbalancer.server.port=80
-  db:
-    image: mariadb:11.4
-    environment:
-      MARIADB_DATABASE: wordpress
-      MARIADB_USER: wordpress
-      MARIADB_PASSWORD_FILE: /run/secrets/${db_secret}
-      MARIADB_ROOT_PASSWORD_FILE: /run/secrets/${db_secret}
-    secrets: [${db_secret}]
-    volumes: [db_data:/var/lib/mysql]
-    networks: [internal]
-    deploy:
-      placement: { constraints: [node.role == manager] }
-  redis:
-    image: redis:7-alpine
-    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"\$\$(cat /run/secrets/${redis_secret})\""]
-    secrets: [${redis_secret}]
-    volumes: [redis_data:/data]
-    networks: [internal]
-    deploy:
-      placement: { constraints: [node.role == manager] }
-networks:
-  internal: { driver: overlay, attachable: true }
-  web: { external: true }
-secrets:
-  ${db_secret}: { external: true }
-  ${redis_secret}: { external: true }
-volumes:
-  wordpress_data: {}
-  db_data: {}
-  redis_data: {}
-EOF
-  # DNS ANTES do deploy: o Traefik pede o certificado assim que o roteador aparece — se o
-  # A ainda não existe, a 1ª tentativa falha e o LE segura a próxima por minutos.
-  token=$(cloudflare_token)
-  cf_record "$PROJECT_DOMAIN" "$token"
-  [[ "$USE_WWW" =~ ^[sS]$ ]] && cf_record "www.${PROJECT_DOMAIN}" "$token"
-  run docker stack deploy --detach=true -c "/opt/projetos/${PROJECT_SLUG}/stack.yml" "$stack" >/dev/null
-  register_project "$PROJECT_SLUG" wordpress "$PROJECT_DOMAIN" "$stack"
-  setup_wordpress_backup "$PROJECT_SLUG" "$stack" "$db_secret" "$dir"
-
-  wait_service "${stack}_db" && ok "MariaDB ativa" || warn "MariaDB ainda não ficou pronta."
-  wait_service "${stack}_redis" && ok "Redis ativo" || warn "Redis ainda não ficou pronto."
-  wait_service "${stack}_wordpress" && ok "WordPress ativo" || warn "WordPress ainda não ficou pronto."
-  if [[ -z "$DRY" ]]; then
-    local db_cid redis_cid
-    db_cid=$(docker ps -q -f "name=${stack}_db" | head -1)
-    redis_cid=$(docker ps -q -f "name=${stack}_redis" | head -1)
-    [[ -n "$db_cid" ]] && docker exec "$db_cid" sh -c \
-      "mariadb-admin ping -uroot -p\"\$(cat /run/secrets/${db_secret})\" --silent" >/dev/null 2>&1 \
-      && ok "MariaDB aceitou conexão" || warn "MariaDB subiu, mas não aceitou o teste de conexão"
-    [[ -n "$redis_cid" ]] && docker exec "$redis_cid" sh -c \
-      "redis-cli -a \"\$(cat /run/secrets/${redis_secret})\" ping" 2>/dev/null | grep -qx PONG \
-      && ok "Redis respondeu PONG" || warn "Redis subiu, mas não respondeu ao teste"
-  else
-    ok "MariaDB seria testada com autenticação"
-    ok "Redis seria testado com autenticação"
-  fi
-  ok "Backup diário de banco e arquivos configurado"
-  https_smoke "$PROJECT_DOMAIN"
-  say "\n  ${GREEN}${BOLD}WordPress criado: https://${PROJECT_DOMAIN}${C0}"
-  info "Abra o endereço para definir título e administrador do WordPress."
-}
-
 list_projects(){
   local registry="${STATE_REAL}/projects.tsv"
   say "  ${BOLD}MEUS PROJETOS${C0}\n"
@@ -618,10 +486,6 @@ smoke_projects(){
     say "\n  ${ORANGE}${slug}${C0} ${DIM}(${type})${C0}"
     if [[ "$type" == site ]]; then
       service_check "${stack}_web" "Nginx"
-    elif [[ "$type" == wordpress ]]; then
-      service_check "${stack}_wordpress" "WordPress"
-      service_check "${stack}_db" "MariaDB"
-      service_check "${stack}_redis" "Redis"
     fi
     https_smoke "$domain"
     [[ -x "/opt/projetos/${slug}/backup.sh" ]] && ok "Backup configurado" || warn "Backup ausente"
@@ -687,24 +551,23 @@ main_menu(){
   while true; do
     say "  ${BOLD}FUNDAÇÃO${C0}  ${GREEN}● ONLINE${C0}"
     say "  ${DIM}${BASE_NAME} · Swarm · Traefik · Portainer · Dados · Tailnet${C0}\n"
-    say "  ${ORANGE}[1]${C0} Novo site simples       ${ORANGE}[2]${C0} Novo WordPress"
-    say "  ${ORANGE}[3]${C0} Meus projetos           ${ORANGE}[4]${C0} Saúde da VPS"
-    say "  ${ORANGE}[5]${C0} Reconciliar acessos ${DIM}(corrige links/DNS pro IP atual)${C0}"
-    say "  ${ORANGE}[6]${C0} Adicionar o chat Claude ${DIM}(cola o setup-token do plano Max)${C0}"
-    say "  ${ORANGE}[7]${C0} Adicionar o bot de WhatsApp ${DIM}(token Ryze + chave OpenAI)${C0}"
-    say "  ${ORANGE}[8]${C0} Ativar alertas no Telegram ${DIM}(token do BotFather)${C0}"
+    say "  ${ORANGE}[1]${C0} Novo site simples       ${ORANGE}[2]${C0} Meus projetos"
+    say "  ${ORANGE}[3]${C0} Saúde da VPS"
+    say "  ${ORANGE}[4]${C0} Reconciliar acessos ${DIM}(corrige links/DNS pro IP atual)${C0}"
+    say "  ${ORANGE}[5]${C0} Adicionar o chat Claude ${DIM}(cola o setup-token do plano Max)${C0}"
+    say "  ${ORANGE}[6]${C0} Adicionar o bot de WhatsApp ${DIM}(token Ryze + chave OpenAI)${C0}"
+    say "  ${ORANGE}[7]${C0} Ativar alertas no Telegram ${DIM}(token do BotFather)${C0}"
     say "  ${ORANGE}[0]${C0} Sair\n"
     ask choice "O que você quer fazer"
     say ""
     case "$choice" in
       1) create_static_site; break ;;
-      2) create_wordpress; break ;;
-      3) list_projects; break ;;
-      4) smoke_foundation; break ;;
-      5) bash "$(motor)" --reconcile; break ;;
-      6) bash "$(motor)" --repair-chat; break ;;
-      7) bash "$(motor)" --repair-bot; break ;;
-      8) bash "$(motor)" --repair-watchdog; break ;;
+      2) list_projects; break ;;
+      3) smoke_foundation; break ;;
+      4) bash "$(motor)" --reconcile; break ;;
+      5) bash "$(motor)" --repair-chat; break ;;
+      6) bash "$(motor)" --repair-bot; break ;;
+      7) bash "$(motor)" --repair-watchdog; break ;;
       0) return 0 ;;
       *) warn "Escolha uma opção válida."; sleep 1 ;;
     esac
@@ -729,7 +592,6 @@ main(){
     repair-bot) bash "$(motor)" --repair-bot ;;
     repair-watchdog) bash "$(motor)" --repair-watchdog ;;
     site) create_static_site ;;
-    wordpress) create_wordpress ;;
     *) main_menu ;;
   esac
 }
