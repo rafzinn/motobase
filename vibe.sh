@@ -347,6 +347,7 @@ perguntar_whatsapp_dono(){
 ETAPA="preparação"
 on_err(){
   say ""
+  ping_falha
   say "  ${RED}✗ A instalação parou na etapa: ${BOLD}${ETAPA}${C0}"
   say "     ${DIM}Não entre em pânico: rode o MESMO comando de novo — tudo que já foi feito${C0}"
   say "     ${DIM}é reaproveitado e eu continuo do ponto certo. Se repetir o erro, mande${C0}"
@@ -359,6 +360,43 @@ on_err(){
   fi
 }
 trap on_err ERR
+
+# ── contador de instalações + e-mail de boas-vindas ──────────────────────────
+# O instalador só AVISA o servidor da Motobase (início, falha, fim). Quem envia o
+# e-mail é o servidor, depois de conferir por HTTPS o código de prova publicado
+# na home deste domínio. Nada aqui trava ou derruba a instalação.
+PING_URL="https://get.motobot.com.br/api"
+PING_ENV="/etc/motobase/ping.env"
+MB_ID=""; MB_DESAFIO=""
+ping_post(){ # $1=rota $2=json
+  [[ "${DRY:-}" == "--dry-run" ]] && return 0
+  curl -fsS -m 6 -H 'content-type: application/json' -d "$2" "${PING_URL}/$1" 2>/dev/null || true
+}
+ping_registro(){
+  [[ "${DRY:-}" == "--dry-run" || -z "${BASE_DOMAIN:-}" || -z "${LE_EMAIL:-}" ]] && return 0
+  if [[ -r "$PING_ENV" ]] && [[ "$(sed -n 's/^MB_DOM=//p' "$PING_ENV")" == "$BASE_DOMAIN" ]]; then
+    MB_ID=$(sed -n 's/^MB_ID=\([a-f0-9]\{32\}\)$/\1/p' "$PING_ENV")
+    MB_DESAFIO=$(sed -n 's/^MB_DESAFIO=\([a-f0-9]\{64\}\)$/\1/p' "$PING_ENV")
+    [[ -n "$MB_ID" && -n "$MB_DESAFIO" ]] && return 0
+  fi
+  local maq r
+  maq=$( (cat /etc/machine-id 2>/dev/null || hostname) | sha256sum | cut -c1-64)
+  r=$(ping_post registro "{\"email\":\"${LE_EMAIL}\",\"dominio\":\"${BASE_DOMAIN}\",\"slug\":\"${SLUG}\",\"maq\":\"${maq}\",\"v\":\"vibe\"}")
+  MB_ID=$(printf '%s' "$r" | sed -n 's/.*"id":"\([a-f0-9]\{32\}\)".*/\1/p')
+  MB_DESAFIO=$(printf '%s' "$r" | sed -n 's/.*"desafio":"\([a-f0-9]\{64\}\)".*/\1/p')
+  if [[ -z "$MB_ID" || -z "$MB_DESAFIO" ]]; then MB_ID=""; MB_DESAFIO=""; return 0; fi
+  mkdir -p /etc/motobase
+  ( umask 077; printf 'MB_ID=%s\nMB_DESAFIO=%s\nMB_DOM=%s\n' "$MB_ID" "$MB_DESAFIO" "$BASE_DOMAIN" > "$PING_ENV" )
+}
+ping_falha(){
+  [[ -n "${MB_ID:-}" ]] || return 0
+  local et; et=$(printf '%s' "${ETAPA:-}" | LC_ALL=C tr -cd 'A-Za-z0-9 ./()-' | cut -c1-60)
+  ping_post evento "{\"id\":\"${MB_ID}\",\"e\":\"falha\",\"etapa\":\"${et}\"}" >/dev/null
+}
+ping_concluido(){
+  [[ -n "${MB_ID:-}" ]] || return 0
+  ping_post concluido "{\"id\":\"${MB_ID}\"}" >/dev/null
+}
 
 DRY=""; SEED=""; BASE_ONLY=""; REPAIR_BESZEL=""; RECONCILE=""; REPAIR_CHAT=""; REPAIR_BOT=""; REPAIR_WATCHDOG=""; SMOKE_FALHAS=0
 MASTER_PW=""; MASTER_PW_GERADA=""; DONO_WHATSAPP=""; WA_INST=""
@@ -701,9 +739,13 @@ questionario(){
     fi
   fi
 
-  local email_domain="$BASE_DOMAIN"
-  ask LE_EMAIL "E-mail pro certificado HTTPS (Let's Encrypt)" "admin@${email_domain}"
-  [[ "$LE_EMAIL" == *@* ]] || { warn "e-mail sem @ — usando admin@${email_domain}"; LE_EMAIL="admin@${email_domain}"; }
+  # e-mail do responsável: certificado HTTPS (Let's Encrypt), admin do Beszel e o resumo da base
+  while true; do
+    ask LE_EMAIL "Seu e-mail (responsável pela base: certificados HTTPS e acessos)" "${LE_EMAIL:-}"
+    LE_EMAIL=$(printf '%s' "$LE_EMAIL" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+    [[ "$LE_EMAIL" =~ ^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$ ]] && break
+    warn "e-mail inválido — digite um endereço que você lê, como voce@gmail.com"
+  done
 
   say ""
   say "     ${BOLD}Painel de saúde (Beszel)${C0} ${DIM}— senha de acesso${C0}"
@@ -1521,18 +1563,41 @@ home_stack(){
   fi
 
   mkdir -p "${D}/opt/home"
-  local home_ok=1
-  $CURL "${RAW_BASE}/templates/home/index.html" -o "${D}/opt/home/index.html" 2>/dev/null || home_ok=0
-  $CURL "${RAW_BASE}/templates/home/favicon.svg" -o "${D}/opt/home/favicon.svg" 2>/dev/null || home_ok=0
-  if [[ $home_ok -eq 0 ]]; then
-    warn "não consegui baixar a home agora — o root fica sem página"
-    sub "pra publicar depois: rode o mesmo comando de novo"
-    return 0
+  # código de prova da instalação: o servidor da Motobase confere por HTTPS antes do e-mail
+  if [[ -n "${MB_ID:-}" && -n "${MB_DESAFIO:-}" ]]; then
+    mkdir -p "${D}/opt/home/motobase-prova"
+    printf '%s\n' "$MB_DESAFIO" > "${D}/opt/home/motobase-prova/${MB_ID}.txt"
   fi
-  # nome do projeto no lugar do placeholder
-  # substitui o nome com escape de \ & / — nome com esses caracteres não quebra o sed
-  local pn_safe; pn_safe=$(printf '%s' "$PROJ_NAME" | sed -e 's/[\\&/]/\\&/g')
-  sed -i "s/{{PROJ_NAME}}/${pn_safe}/g" "${D}/opt/home/index.html"
+  # site próprio (o aluno já trocou a página) NUNCA é sobrescrito; só o modelo se atualiza
+  local idx="${D}/opt/home/index.html"
+  if [[ -s "$idx" ]] && ! grep -q -e 'name="motobase-modelo"' -e 'by <b>Motobase</b>' "$idx"; then
+    ok "página própria em ${BASE_DOMAIN} preservada ${DIM}(não sobrescrevo o seu site)${C0}"
+  else
+    local tmp_home f home_ok=1
+    tmp_home=$(mktemp -d)
+    for f in index.html favicon.svg assets/home.css assets/home.js \
+             assets/vendor/three.module.min.js assets/vendor/gsap.min.js \
+             assets/fonts/Inter.woff2 assets/fonts/JetBrainsMono.woff2 assets/fonts/P22MackinacPro-Bold.woff2 \
+             assets/img/g-datacenter.webp assets/img/g-security.webp assets/img/g-banco.webp \
+             assets/img/g-ia.webp assets/img/e-noar.webp assets/img/rafael.webp; do
+      mkdir -p "${tmp_home}/$(dirname "$f")"
+      $CURL "${RAW_BASE}/templates/home/${f}" -o "${tmp_home}/${f}" 2>/dev/null || { home_ok=0; break; }
+    done
+    if [[ $home_ok -eq 0 ]]; then
+      rm -rf "$tmp_home"
+      warn "não consegui baixar a home agora — o root fica sem página"
+      sub "pra publicar depois: rode o mesmo comando de novo"
+      return 0
+    fi
+    # nome e domínio no lugar dos marcadores: escape de HTML e depois de sed
+    local pn_safe dom_safe
+    pn_safe=$(printf '%s' "$PROJ_NAME" | sed -e 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g; s/"/\&quot;/g' -e 's/[\\&/]/\\&/g')
+    dom_safe=$(printf '%s' "$BASE_DOMAIN" | sed -e 's/[\\&/]/\\&/g')
+    sed -i -e "s/{{PROJ_NAME}}/${pn_safe}/g" -e "s/{{DOMINIO}}/${dom_safe}/g" "${tmp_home}/index.html"
+    rm -rf "${D}/opt/home/assets"
+    cp -r "${tmp_home}/." "${D}/opt/home/"
+    rm -rf "$tmp_home"
+  fi
 
   cat > "${D}/opt/home/home.yml" <<HOMEYML
 version: "3.8"
@@ -2604,6 +2669,7 @@ fi
 banner
 preflight
 questionario
+ping_registro
 
 # ── acompanhamento ao vivo: quem não quer ficar no limbo abre outro terminal ──
 if [[ "$DRY" != "--dry-run" ]]; then
@@ -2630,3 +2696,4 @@ instalar_watchdog
 prova_real
 registrar_base
 resumo
+ping_concluido
