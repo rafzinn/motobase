@@ -21,15 +21,51 @@ function toast(msg) {
   setTimeout(() => { t.classList.add('saindo'); t.addEventListener('animationend', () => t.remove(), { once: true }); }, 4500);
 }
 
+// ── pedidos de exemplo: alternam sozinhos, com digitação ──────────────────
+const dom = ($('#pedido')?.dataset.dominio || '').replace(/^\{\{.*\}\}$/, '') || location.hostname.replace(/^www\./, '');
+const PEDIDOS = [
+  `Troque a página de ${dom} por uma loja online com catálogo, carrinho e pagamento via Pix.`,
+  'Crie um sistema de agendamento para o meu salão, com lembrete automático no WhatsApp.',
+  'Faça um painel de vendas com login, gráficos do mês e exportação para Excel.',
+  'Monte o site do meu escritório de arquitetura, com portfólio e formulário de orçamento.',
+  'Crie um cardápio digital com QR Code na mesa e pedidos direto no WhatsApp.',
+  'Faça a página de vendas do meu curso online, com depoimentos e botão de inscrição.',
+];
+const alvo = $('#pedido');
+let atual = 0, digitando = null, pausa = false;
+function escrever(i) {
+  atual = (i + PEDIDOS.length) % PEDIDOS.length;
+  clearInterval(digitando);
+  const txt = PEDIDOS[atual];
+  if (reduz) { alvo.textContent = txt; return; }
+  let n = 0; alvo.textContent = '';
+  digitando = setInterval(() => { alvo.textContent = txt.slice(0, ++n); if (n >= txt.length) clearInterval(digitando); }, 22);
+}
+if (alvo) {
+  const term = alvo.closest('.term');
+  term.addEventListener('mouseenter', () => { pausa = true; });
+  term.addEventListener('mouseleave', () => { pausa = false; });
+  setInterval(() => { if (!pausa && !document.hidden) escrever(atual + 1); }, 7000);
+  $('#outro')?.addEventListener('click', () => escrever(atual + 1));
+}
+
 // ── copiar o pedido ───────────────────────────────────────────────────────
 $('#copiar')?.addEventListener('click', async () => {
-  const txt = $('#pedido').textContent.trim();
+  const txt = PEDIDOS[atual];
   try { await navigator.clipboard.writeText(txt); }
   catch {
-    const r = document.createRange(); r.selectNodeContents($('#pedido'));
+    const r = document.createRange(); r.selectNodeContents(alvo);
     const s = getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand('copy'); s.removeAllRanges();
   }
   toast('Pedido copiado. Cole no Claude, no terminal da sua VPS.');
+});
+
+// ── faixa de tecnologias: brilho que segue o mouse (igual ao rafaelventura.com.br)
+const pilha = $('#pilha');
+pilha?.addEventListener('pointermove', (ev) => {
+  const r = pilha.getBoundingClientRect();
+  pilha.style.setProperty('--mx', `${ev.clientX - r.left}px`);
+  pilha.style.setProperty('--my', `${ev.clientY - r.top}px`);
 });
 
 // ── cena 3D ───────────────────────────────────────────────────────────────
@@ -141,7 +177,9 @@ function iniciarCena() {
     if (!w || !h) return;
     renderer.setSize(w, h, false);
     cam.aspect = w / h;
-    const dist = cam.aspect < 1 ? 13.5 / Math.max(cam.aspect, 0.6) * 0.75 : 11.2;
+    // enquadra a pilha pela altura E pela largura (tela estreita afasta a câmera)
+    const R = 3.3, tv = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+    const dist = Math.max(R / tv, R / (tv * cam.aspect)) * 0.95;
     cam.position.set(dist * 0.62, dist * 0.5, dist * 0.6);
     cam.lookAt(alvo); cam.updateProjectionMatrix();
     desenhar = true;
