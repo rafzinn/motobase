@@ -12,7 +12,7 @@ const wa = require('./lib/wa');
 
 const PORT = process.env.PORT || 3000;
 const INST = process.env.RYZE_INSTANCE || '';              // nome da instância (número próprio)
-const MODEL = process.env.MODEL || 'gpt-4o-mini';           // OpenAI (o que o Motobot usa; rápido/barato p/ alto volume)
+const MODEL = process.env.MODEL || 'gpt-5.6-luna';          // OpenAI (rápido/barato p/ alto volume; o gpt-4o-mini desliga em 14/01/2027)
 const MAX_TOKENS = parseInt(process.env.MAX_TOKENS || '1024', 10);
 const MEM_TURNS = parseInt(process.env.MEM_TURNS || '12', 10);   // últimas N mensagens por contato
 const SYSTEM_PROMPT = process.env.SYSTEM_PROMPT ||
@@ -53,7 +53,8 @@ async function responder(number, texto) {
   const r = await fetch(base + '/chat/completions', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'Authorization': `Bearer ${API_KEY}` },
-    body: JSON.stringify({ model: MODEL, max_tokens: MAX_TOKENS, messages })
+    // gpt-5/gpt-6 usam max_completion_tokens e pensam por padrão ('none' = resposta rápida); outros modelos ficam no formato antigo
+    body: JSON.stringify({ model: MODEL, messages, ...(/^gpt-[56]/.test(MODEL) ? { reasoning_effort: 'none', max_completion_tokens: MAX_TOKENS } : { max_tokens: MAX_TOKENS }) })
   });
   const j = await r.json().catch(() => null);
   if (!r.ok) { console.error('[wa-bot] LLM erro', r.status, JSON.stringify(j).slice(0, 300)); return null; }

@@ -1849,7 +1849,7 @@ services:
     environment:
       - RYZE_INSTANCE=${INST_NAME}
       - WA_WEBHOOK_URL=https://bot.${BASE_DOMAIN}/webhook/wa
-      - MODEL=gpt-4o-mini
+      - MODEL=gpt-5.6-luna
       - SYSTEM_PROMPT=Você é um assistente de atendimento no WhatsApp. Responda em português do Brasil, de forma curta, clara e cordial.
     secrets: [ryze_account_token, openai_api_key, wa_webhook_token]
     volumes: [wabot_data:/data]

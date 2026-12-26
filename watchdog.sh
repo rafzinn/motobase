@@ -68,7 +68,7 @@ ${lista}"
   if [[ -n "${OPENAI_KEY:-}" ]] && command -v jq >/dev/null 2>&1; then
     diag=$(curl -s -m 25 https://api.openai.com/v1/chat/completions \
       -H "Authorization: Bearer ${OPENAI_KEY}" -H 'content-type: application/json' \
-      -d "$(jq -nc --arg l "$lista" '{model:"gpt-4o-mini",max_tokens:220,messages:[
+      -d "$(jq -nc --arg l "$lista" '{model:"gpt-5.6-luna",reasoning_effort:"none",max_completion_tokens:220,messages:[
         {role:"system",content:"Voce e SRE. Em PT-BR, no maximo 3 linhas: causa provavel e o comando exato de conserto (Docker Swarm/Traefik). Direto, sem rodeios."},
         {role:"user",content:("Irregularidades numa VPS Motobase:\n"+$l)}]}')" 2>/dev/null \
       | jq -r '.choices[0].message.content // empty' 2>/dev/null)

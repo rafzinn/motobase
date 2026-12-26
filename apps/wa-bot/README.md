@@ -1,6 +1,6 @@
 # Base de chatbot WhatsApp — Motobase
 
-Bot WhatsApp **nativo** na RyzeAPI (mesma do Motobot) + OpenAI (`gpt-4o-mini`). Ponto de partida:
+Bot WhatsApp **nativo** na RyzeAPI (mesma do Motobot) + OpenAI (`gpt-5.6-luna`). Ponto de partida:
 recebe mensagem, responde com a LLM (memória por contato em SQLite), envia de volta.
 Troque `SYSTEM_PROMPT` e a lógica de `responder()`/`/webhook/wa` pelo seu produto.
 
@@ -10,7 +10,7 @@ Troque `SYSTEM_PROMPT` e a lógica de `responder()`/`/webhook/wa` pelo seu produ
 - `OPENAI_API_KEY` (secret `openai_api_key`) — chave da OpenAI (sk-proj-…). `OPENAI_BASE_URL` opcional (compatíveis).
 - `WA_WEBHOOK_TOKEN` (secret, opcional) — protege o `/webhook/wa`.
 - `WA_WEBHOOK_URL` (env) — `https://bot.<domínio>/webhook/wa`; o bot registra na Ryze sozinho no boot (com retry).
-- `MODEL` (gpt-4o-mini), `MAX_TOKENS`, `MEM_TURNS`, `SYSTEM_PROMPT`, `DATA_DIR` (/data).
+- `MODEL` (gpt-5.6-luna), `MAX_TOKENS`, `MEM_TURNS`, `SYSTEM_PROMPT`, `DATA_DIR` (/data).
 
 ## Parear o número
 `GET /connect` (tailnet) devolve o QR; escaneie no WhatsApp. `GET /status` mostra a conexão.
